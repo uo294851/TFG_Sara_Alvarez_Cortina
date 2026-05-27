@@ -1,0 +1,33 @@
+services:
+
+  backend:
+    build:
+      context: ./back-end
+    ports:
+      - "8000:8000"
+    volumes:
+      # Las reglas se leen en caliente sin reconstruir la imagen
+      - ./back-end/rules:/app/rules
+      - ./miBaseDeDatos:/app/../miBaseDeDatos
+    restart: unless-stopped
+    environment:
+      - DB_PASSWORD
+      - DB_USER
+      - DB_USERP
+      - ANTHROPIC_API_KEY
+      - ANTHROPIC_AUTH_TOKEN
+      - ANTHROPIC_BASE_URL
+      - ANTHROPIC_DEFAULT_SONNET_MODEL
+      - ANTHROPIC_MODEL
+      - ANTHROPIC_MAX_TOKENS
+  frontend:
+    build:
+      context: ./frontend-editor
+      args:
+        # Vacío → el frontend usa rutas relativas (/evaluate) → nginx hace proxy al backend
+        VITE_BACKEND_URL: ""
+    ports:
+      - "80:8080"
+    depends_on:
+      - backend
+    restart: unless-stopped
