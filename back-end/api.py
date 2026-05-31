@@ -512,49 +512,50 @@ def evaluate(body: dict):
 
             # Manejo del nodo "decision" (concatenación de grafos)
             if node_kind == "decision":
-                graph_id = str(
-                    config.get("graphId")
-                    or config.get("graphName")
-                    or config.get("decisionKey")
-                    or ""
+                graph_id = str(config.get("graphId") or "").strip()
+                graph_name = str(
+                    config.get("graphName") or config.get("decisionKey") or ""
                 ).strip()
                 sub_graphs = body.get("subGraphs", {}) or {}
                 if not isinstance(sub_graphs, dict):
                     sub_graphs = {}
 
-                if not graph_id:
+                if not graph_id and not graph_name:
                     output = {"error": "No se ha seleccionado un grafo de referencia"}
                     if node_id:
                         custom_traces[node_id] = {"input": input_data, "output": output}
                     return {"output": output}
 
-                resolved_key = _resolve_subgraph_key(sub_graphs, graph_id)
-                if resolved_key:
-                    graph_id = resolved_key
-                sub_graph_data = sub_graphs.get(graph_id) if graph_id else None
+                # Intentar resolver primero por graphId y luego por graphName (clave estable)
+                resolved_key = _resolve_subgraph_key(sub_graphs, graph_id) if graph_id else None
+                if not resolved_key and graph_name:
+                    resolved_key = _resolve_subgraph_key(sub_graphs, graph_name)
+                lookup_key = resolved_key or graph_id or graph_name
+
+                sub_graph_data = sub_graphs.get(lookup_key) if lookup_key else None
                 sub_graph_data = _coerce_graph_payload(sub_graph_data)
                 if sub_graph_data is None:
-                    output = {"error": f"Sub-grafo '{graph_id}' no disponible en el workspace"}
+                    output = {"error": f"Sub-grafo '{lookup_key}' no disponible en el workspace"}
                     if node_id:
                         custom_traces[node_id] = {"input": input_data, "output": output}
                     return {"output": output}
 
                 # Prevención de referencia circular entre decisions
                 decision_stack = body.setdefault("_decisionStack", [])
-                if graph_id in decision_stack:
-                    output = {"error": f"Referencia circular detectada en grafo '{graph_id}'"}
+                if lookup_key in decision_stack:
+                    output = {"error": f"Referencia circular detectada en grafo '{lookup_key}'"}
                     if node_id:
                         custom_traces[node_id] = {"input": input_data, "output": output}
                     return {"output": output}
 
-                decision_stack.append(graph_id)
+                decision_stack.append(lookup_key)
                 try:
                     sub_graph_with_type = {
                         "contentType": "application/vnd.gorules.decision",
                         "nodes": sub_graph_data.get("nodes", []),
                         "edges": sub_graph_data.get("edges", []),
                     }
-                    print(f"DEBUG decision node {node_id}: cargando subgrafo '{graph_id}', nodos={len(sub_graph_with_type['nodes'])}, aristas={len(sub_graph_with_type['edges'])}")
+                    print(f"DEBUG decision node {node_id}: cargando subgrafo '{lookup_key}', nodos={len(sub_graph_with_type['nodes'])}, aristas={len(sub_graph_with_type['edges'])}")
                     sub_content = zen.ZenDecisionContent(json.dumps(sub_graph_with_type))
 
                     def sub_loader(key):

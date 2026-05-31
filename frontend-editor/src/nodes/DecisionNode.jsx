@@ -103,9 +103,12 @@ export const decisionNode = createJdmNode({
     const isGithubConnected = !!(githubData?.user && githubData?.repo && githubData?.token);
 
     const previewGraph = useMemo(() => {
-      if (!graphId) return null;
-      return graphs?.[graphId] || null;
-    }, [graphs, graphId]);
+      if (!graphName || graphSource !== 'local') return null;
+      const foundId = Object.keys(graphs).find(
+        gId => (graphNames[gId] || gId.replace('graph-', 'G-')) === graphName
+      );
+      return foundId ? graphs[foundId] : null;
+    }, [graphs, graphNames, graphName, graphSource]);
 
     const previewData = useMemo(() => {
       if (!previewGraph) return null;
@@ -269,7 +272,9 @@ export const decisionNode = createJdmNode({
               <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#1f2937', wordBreak: 'break-all' }}>
                 {graphName}
               </div>
-              {graphId && graphSource === 'local' && !graphs?.[graphId] && (
+              {graphName && graphSource === 'local' && !Object.keys(graphs).some(
+                gId => (graphNames[gId] || gId.replace('graph-', 'G-')) === graphName
+              ) && (
                 <div style={{ marginTop: '4px', fontSize: '11px', color: '#dc2626', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '4px', padding: '3px 6px' }}>
                   ⚠️ Grafo no encontrado en el workspace
                 </div>
@@ -458,12 +463,12 @@ export const decisionNode = createJdmNode({
                   <div
                     key={g.id}
                     onClick={() => selectItem(g)}
-                    style={rowStyle(graphId === g.id)}
-                    onMouseEnter={e => { if (graphId !== g.id) e.currentTarget.style.background = '#f5f5f5'; }}
-                    onMouseLeave={e => { if (graphId !== g.id) e.currentTarget.style.background = 'white'; }}
+                    style={rowStyle(graphSource === 'local' && graphName === g.name)}
+                    onMouseEnter={e => { if (!(graphSource === 'local' && graphName === g.name)) e.currentTarget.style.background = '#f5f5f5'; }}
+                    onMouseLeave={e => { if (!(graphSource === 'local' && graphName === g.name)) e.currentTarget.style.background = 'white'; }}
                   >
                     📄 {g.name}
-                    {graphId === g.id && <span style={{ marginLeft: 'auto', fontSize: '11px' }}>✓</span>}
+                    {graphSource === 'local' && graphName === g.name && <span style={{ marginLeft: 'auto', fontSize: '11px' }}>✓</span>}
                   </div>
                 ))}
 

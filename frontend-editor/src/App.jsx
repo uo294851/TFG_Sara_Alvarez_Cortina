@@ -5,6 +5,13 @@ import { Service } from './Service.js';
 import { alertaNode, apiNode, databaseNode, decisionNode } from './nodes';
 import TestsPanelUI from './TestsPanel.jsx';
 
+function getUniqueName(baseName, existingNames) {
+  if (!existingNames.includes(baseName)) return baseName;
+  let counter = 1;
+  while (existingNames.includes(`${baseName} (${counter})`)) counter++;
+  return `${baseName} (${counter})`;
+}
+
 export const GraphsContext = React.createContext({
   graphs: {},
   graphNames: {},
@@ -421,8 +428,10 @@ export default function App() {
     try {
       const contenido = await Service.importFile(githubData, nombre);
       const newGraphId = `graph-${nombre.replace('.json', '')}-${Date.now()}`;
+      const rawName = nombre.replace('.json', '');
+      const uniqueName = getUniqueName(rawName, Object.values(graphNames));
       setGraphs(prev => ({ ...prev, [newGraphId]: contenido }));
-      setGraphNames(prev => ({ ...prev, [newGraphId]: nombre.replace('.json', '') }));
+      setGraphNames(prev => ({ ...prev, [newGraphId]: uniqueName }));
       setCurrentGraphId(newGraphId);
       setIsModalOpen(false);
       alert(`Archivo "${nombre}" cargado correctamente como nuevo grafo.`);
@@ -466,11 +475,13 @@ export default function App() {
       const newGraphFolderEntries = {};
       const newGraphNameEntries = {};
       let firstGraphId = null;
+      const currentNames = Object.values(graphNames);
       fileNames.forEach((fileName, i) => {
         const graphId = `graph-${dirName}-${fileName.replace('.json', '')}-${Date.now() + i}`;
         newGraphEntries[graphId] = archivos[fileName];
         newGraphFolderEntries[graphId] = folderId;
-        newGraphNameEntries[graphId] = fileName.replace('.json', '');
+        const takenNames = [...currentNames, ...Object.values(newGraphNameEntries)];
+        newGraphNameEntries[graphId] = getUniqueName(fileName.replace('.json', ''), takenNames);
         if (i === 0) firstGraphId = graphId;
       });
       setGraphs(prev => ({ ...prev, ...newGraphEntries }));
@@ -491,25 +502,34 @@ export default function App() {
         const kind = n.content?.kind || n.kind;
         if (kind !== 'decision') continue;
         const cfg = n.content?.config || n.config || {};
-        const { source, graphId } = cfg;
-        if (!graphId || subGraphs[graphId]) continue;
+        const { source, graphId, graphName } = cfg;
+        // Para grafos locales usamos el nombre como clave (estable entre recargas);
+        // para GitHub usamos el graphId que ya es la ruta del archivo.
+        const subKey = source !== 'github' ? (graphName || graphId) : graphId;
+        if (!subKey || subGraphs[subKey]) continue;
         if (source === 'github') {
           try {
             const subGraph = await Service.importFile(githubData, graphId);
-            subGraphs[graphId] = subGraph;
+            subGraphs[subKey] = subGraph;
             await collect(subGraph?.nodes);
           } catch (e) {
             console.warn('No se pudo cargar sub-grafo de GitHub:', graphId, e);
           }
-        } else if (graphs[graphId]) {
-          subGraphs[graphId] = graphs[graphId];
-          await collect(graphs[graphId]?.nodes);
+        } else {
+          // Buscar el grafo local por nombre en vez de por ID
+          const foundId = Object.keys(graphs).find(
+            gId => (graphNames[gId] || gId.replace('graph-', 'G-')) === graphName
+          ) || graphId;
+          if (graphs[foundId]) {
+            subGraphs[subKey] = graphs[foundId];
+            await collect(graphs[foundId]?.nodes);
+          }
         }
       }
     };
     await collect(graphNodes);
     return subGraphs;
-  }, [graphs, githubData]);
+  }, [graphs, graphNames, githubData]);
 
   const handleSimulate = useCallback(async ({ graph, context }) => {
     setSimulateLoading(true);
@@ -616,12 +636,13 @@ export default function App() {
 
   const createNewGraph = useCallback((folderId = null) => {
     const newGraphId = `graph-${Date.now()}`;
+    const uniqueName = getUniqueName('Nuevo grafo', Object.values(graphNames));
     setGraphs(prev => ({ ...prev, [newGraphId]: { nodes: [], edges: [] } }));
-    setGraphNames(prev => ({ ...prev, [newGraphId]: newGraphId.replace('graph-', 'G-') }));
+    setGraphNames(prev => ({ ...prev, [newGraphId]: uniqueName }));
     if (folderId) setGraphFolders(prev => ({ ...prev, [newGraphId]: folderId }));
     setCurrentGraphId(newGraphId);
     setShowNewMenu(false);
-  }, []);
+  }, [graphNames]);
 
   const switchGraph = useCallback((graphId) => {
     if (graphId in graphs) setCurrentGraphId(graphId);
@@ -656,10 +677,14 @@ export default function App() {
       setEditingGraphName('');
       return;
     }
-    setGraphNames(prev => ({ ...prev, [graphId]: nextName }));
+    const otherNames = Object.entries(graphNames)
+      .filter(([id]) => id !== graphId)
+      .map(([, name]) => name);
+    const uniqueName = getUniqueName(nextName, otherNames);
+    setGraphNames(prev => ({ ...prev, [graphId]: uniqueName }));
     setEditingGraphId(null);
     setEditingGraphName('');
-  }, [editingGraphName]);
+  }, [editingGraphName, graphNames]);
 
   const cancelGraphRename = useCallback(() => {
     setEditingGraphId(null);
