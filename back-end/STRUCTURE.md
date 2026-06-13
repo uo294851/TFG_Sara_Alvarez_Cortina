@@ -27,19 +27,18 @@ Un edge conecta la salida de un nodo con la entrada de otro. Formato típico:
 
 ```json
 {
-  "id": "e-nodeA-nodeB",
-  "source": "node-input",
-  "target": "node-decision",
-  "sourceHandle": "output",
-  "targetHandle": "input"
+      "id": "9ad44e72-175c-46d9-8a4e-107b2a6fc222",
+      "sourceId": "777e6ff8-c2ae-4076-a473-8b469fdccfc8",
+      "type": "edge",
+      "targetId": "5a770c68-68e2-4c9e-ab99-e0fb7d48be92"
 }
 ```
 
 Notas:
-- `id`: único, suele incorporar `source` y `target`.
-- `source`: `id` del nodo origen.
-- `target`: `id` del nodo destino.
-- `sourceHandle` / `targetHandle`: pueden variar según el tipo de nodo; si no se conoce, omitirlos o usar valores del ejemplo real.
+- `id`: único
+- `sourceId`: `id` del nodo origen.
+- `targetId`: `id` del nodo destino.
+
 
 ## Estructura de nodos (incluyendo custom)
 
@@ -112,10 +111,25 @@ Estos nodos tienen lógica en el backend (`api.py` y `main.py`):
 ```json
 {
   "source": "local",
-  "graphId": "otro-grafo.json"
+  "graphId": "graph-1234567890",
+  "graphName": "Nombre visible del grafo"
 }
 ```
-- Comportamiento: evalúa un subgrafo (local o en GitHub) según `source` y `graphId`.
+- `source`: `"local"` si el subgrafo está en el workspace del editor, `"github"` si está en GitHub.
+- `graphId`: clave que identifica el subgrafo. Para grafos locales es el ID interno (p. ej. `"graph-1234"`); para GitHub es la ruta del archivo (p. ej. `"carpeta/regla.json"`).
+- `graphName`: nombre visible mostrado en el nodo, solo informativo.
+- Comportamiento: cuando se simula, el backend recibe el contenido del subgrafo en `subGraphs[graphId]` y lo evalúa con zen-engine pasando como entrada la salida del nodo anterior. El resultado del subgrafo se convierte en la salida de este nodo.
+- Soporte anidado: un nodo decisión puede referenciar un subgrafo que a su vez contiene otros nodos decisión. El sistema los resuelve recursivamente y detecta referencias circulares.
+
+**Cómo llega el subgrafo al backend durante simulación y chat IA:**
+
+Antes de llamar a `/evaluate` o `/chat`, el frontend ejecuta `buildSubGraphs`, que recorre los nodos del grafo activo buscando nodos de tipo `decision`. Para cada uno:
+- Si `source === "local"`: copia el grafo desde el workspace local.
+- Si `source === "github"`: descarga el JSON desde GitHub vía `Service.importFile`.
+
+El mapa resultante `{ [graphId]: graphContent }` se envía como campo `subGraphs` en el body de la petición.
+
+En el endpoint `/chat`, los subgrafos se inyectan como contexto para que la IA comprenda el flujo completo, incluso cuando parte de la lógica reside en grafos referenciados.
 
 ### Nodos estándar
 
@@ -169,18 +183,60 @@ Asigna valores a variables pudiendo crear nuevas o sustituir el de anteriores.
         "outputPath": null,
         "executionMode": "single"
   ```
+  El `"passThrough": true` indica que todos los inputs anteriores se pasarán al siguiente nodo. Esto se puede especificar el los nodos expression y tabla de decisión, en los demás siempre se pasarán (como si `"passThrough"` fuera siempre  `true` )
 ## Chat IA (Claude)
 
-El frontend envía mensajes y, opcionalmente, el grafo actual:
+El frontend envía mensajes, el grafo actual y los subgrafos asociados a nodos Decisión:
 
 ```json
 {
   "messages": [{ "role": "user", "content": "..." }],
-  "graph": { "nodes": [...], "edges": [...] }
+  "graph": { "nodes": [...], "edges": [...] },
+  "subGraphs": {
+    "graph-1234": { "nodes": [...], "edges": [...] },
+    "carpeta/regla.json": { "nodes": [...], "edges": [...] }
+  }
 }
 ```
 
-Si la IA modifica el grafo debe **devolver el JSON completo** actualizado.
+El backend inyecta como contexto, en este orden:
+1. Los subgrafos referenciados por nodos Decisión (si los hay).
+2. El grafo activo.
+3. El contenido de `STRUCTURE.md`.
+4. El historial de conversación.
+
+### Reglas sobre qué devolver al modificar un grafo
+
+**Caso 1 — modificar el grafo activo:**
+Devuelve SOLO el JSON del grafo actualizado (solo `nodes` y `edges`):
+```json
+{ "nodes": [...], "edges": [...] }
+```
+
+**Caso 2 — modificar un subgrafo (el usuario pide cambios en un grafo referenciado por un nodo Decisión):**
+Devuelve el JSON envuelto con `targetGraphId` igual al ID del subgrafo que aparece en el contexto:
+```json
+{ "targetGraphId": "graph-1234567890", "graph": { "nodes": [...], "edges": [...] } }
+```
+
+El ID exacto de cada subgrafo se indica en el contexto con el formato `--- Subgrafo ID: '<id>' ---`.
+Nunca uses el nombre visible del grafo como targetGraphId; usa siempre el ID tal como aparece en ese encabezado.
+
+Cuando el grafo contiene nodos Decisión, la IA tiene acceso al contenido real de esos subgrafos y puede razonar sobre el flujo completo de reglas, no solo sobre los nodos del grafo principal.
+## Casos de prueba
+Permite testear diferentes casos de prueba teniendo esta estructura:
+```json
+"_testCases": [
+    {
+      "id": "tc-1776848414344",
+      "name": "Caso 1",
+      "contextStr": "{\"tipo\": \"domestico\"\n, \"patas\":4\n}",
+      "expectedStr": "{\"animal\":\"perro\"}"
+    }
+  ]
+```
+Donde `contextStr`son los inputs del grafo que se probarán y `expectedStr`los resultados de ejecución esperados.
+Para la creación de los tests se deberá tener en cuenta que, en la mayoría de los casos (salvo especificar lo contrario en el `Passthrough`), los inputs aparecerán también en la salida.
 
 ## Reglas útiles para la IA
 

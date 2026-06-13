@@ -480,7 +480,9 @@ def evaluate(body: dict):
                             headers["Authorization"] = f"Bearer {token}"
                     elif api_auth == "basic":
                         username = str(config.get("username", "")).strip()
+                        username = _resolve_env(username, "API username") if username else ""
                         password = str(config.get("password", "")).strip()
+                        password = _resolve_env(password, "API password") if password else ""
                         if username or password:
                             auth = httpx.BasicAuth(username, password)
                     # Hacer una llamada GET (sin body, parámetros en la URL)

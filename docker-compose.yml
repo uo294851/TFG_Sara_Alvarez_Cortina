@@ -14,6 +14,8 @@ services:
       - DB_PASSWORD
       - DB_USER
       - DB_USERP
+      - API_USER
+      - API_PASSWORD
       - ANTHROPIC_API_KEY
       - ANTHROPIC_AUTH_TOKEN
       - ANTHROPIC_BASE_URL

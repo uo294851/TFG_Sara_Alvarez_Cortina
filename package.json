@@ -1,6 +1,0 @@
-{
-  "dependencies": {
-    "@gorules/jdm-editor": "^1.50.6",
-    "jsencrypt": "^3.5.4"
-  }
-}

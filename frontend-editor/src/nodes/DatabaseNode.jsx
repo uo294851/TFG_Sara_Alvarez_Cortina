@@ -64,8 +64,6 @@ export const databaseNode = createJdmNode({
         ssl: false,
         connectionString: '',
         timeoutMs: '',
-        poolMin: '',
-        poolMax: '',
         options: '',
       },
     },
