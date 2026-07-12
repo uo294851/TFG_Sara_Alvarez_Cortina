@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback, useContext } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useContext, useRef  } from 'react';
 import { DecisionGraph, JdmConfigProvider, GraphSimulator } from '@gorules/jdm-editor';
 import '@gorules/jdm-editor/dist/style.css';
 import { Service } from './Service.js';
@@ -312,6 +312,11 @@ export default function App() {
   const [testResults, setTestResults] = useState([]);
   const [batchLoading, setBatchLoading] = useState(false);
   const [batchProgress, setBatchProgress] = useState({ current: 0, total: 0 });
+//Undo y redo
+ const [graphHistory, setGraphHistory] = useState({});
+  const [graphFuture, setGraphFuture] = useState({});
+  const graphsRef = useRef(graphs);
+useEffect(() => { graphsRef.current = graphs; }, [graphs]);
 
   // Panel IA
   const [aiMessages, setAiMessages] = useState([]);
@@ -630,9 +635,72 @@ export default function App() {
   // ===== GRAFOS =====
   const getCurrentGraph = useCallback(() => graphs[currentGraphId] || { nodes: [], edges: [] }, [graphs, currentGraphId]);
 
-  const updateCurrentGraph = useCallback((newGraph) => {
+const updateCurrentGraph = useCallback((newGraph) => {
+    const current = graphsRef.current[currentGraphId] || { nodes: [], edges: [] };
+    const structuralChange =
+      JSON.stringify(current.nodes) !== JSON.stringify(newGraph.nodes) ||
+      JSON.stringify(current.edges) !== JSON.stringify(newGraph.edges);
+
+    if (structuralChange) {
+      setGraphHistory(prev => {
+        const history = prev[currentGraphId] ?? [];
+        return { ...prev, [currentGraphId]: [...history, current].slice(-3) };
+      });
+      setGraphFuture(prev => ({ ...prev, [currentGraphId]: [] }));
+    }
+
     setGraphs(prev => ({ ...prev, [currentGraphId]: newGraph }));
   }, [currentGraphId]);
+  const rollback = useCallback(() => {
+    const history = graphHistory[currentGraphId] ?? [];
+    if (history.length === 0) return;
+    const current = graphsRef.current[currentGraphId] || { nodes: [], edges: [] };
+    const previous = history[history.length - 1];
+    setGraphFuture(prev => {
+      const future = prev[currentGraphId] ?? [];
+      return { ...prev, [currentGraphId]: [...future, current].slice(-3) };
+    });
+    setGraphHistory(prev => {
+      const next = [...(prev[currentGraphId] ?? [])];
+      next.pop();
+      return { ...prev, [currentGraphId]: next };
+    });
+    setGraphs(prev => ({ ...prev, [currentGraphId]: previous }));
+  }, [currentGraphId, graphHistory]);
+
+  const redo = useCallback(() => {
+    const future = graphFuture[currentGraphId] ?? [];
+    if (future.length === 0) return;
+    const current = graphsRef.current[currentGraphId] || { nodes: [], edges: [] };
+    const next = future[future.length - 1];
+    setGraphHistory(prev => {
+      const history = prev[currentGraphId] ?? [];
+      return { ...prev, [currentGraphId]: [...history, current].slice(-3) };
+    });
+    setGraphFuture(prev => {
+      const nextFuture = [...(prev[currentGraphId] ?? [])];
+      nextFuture.pop();
+      return { ...prev, [currentGraphId]: nextFuture };
+    });
+    setGraphs(prev => ({ ...prev, [currentGraphId]: next }));
+  }, [currentGraphId, graphFuture]);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        rollback();
+      } else if (e.key === 'y' || (e.key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [rollback, redo]);
 
   const createNewGraph = useCallback((folderId = null) => {
     const newGraphId = `graph-${Date.now()}`;
@@ -1165,11 +1233,53 @@ export default function App() {
                     ))}
                   </div>
                 ),
-                right: isGithubConnected ? (
-                  <div style={{ paddingLeft: '10px', paddingRight: '10px', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: '#555' }}>
-                    🌿 <span style={{ fontWeight: 'bold' }}>{githubData.branch}</span>
-                  </div>
-                ) : null,
+                right: (
+  <div style={{ paddingRight: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+    <button
+      onClick={rollback}
+      disabled={(graphHistory[currentGraphId]?.length ?? 0) === 0}
+      title={`Deshacer Ctrl+Z (${graphHistory[currentGraphId]?.length ?? 0}/3 pasos)`}
+      style={{
+        border: '1px solid #d9d9d9',
+        background: '#fff',
+        borderRadius: '4px',
+        padding: '4px 8px',
+        cursor: (graphHistory[currentGraphId]?.length ?? 0) > 0 ? 'pointer' : 'not-allowed',
+        fontSize: '12px',
+        color: (graphHistory[currentGraphId]?.length ?? 0) > 0 ? '#333' : '#bbb',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '4px',
+      }}
+    >
+      ↩ {graphHistory[currentGraphId]?.length ?? 0}
+    </button>
+    <button
+      onClick={redo}
+      disabled={(graphFuture[currentGraphId]?.length ?? 0) === 0}
+      title={`Rehacer Ctrl+Y (${graphFuture[currentGraphId]?.length ?? 0}/3 pasos)`}
+      style={{
+        border: '1px solid #d9d9d9',
+        background: '#fff',
+        borderRadius: '4px',
+        padding: '4px 8px',
+        cursor: (graphFuture[currentGraphId]?.length ?? 0) > 0 ? 'pointer' : 'not-allowed',
+        fontSize: '12px',
+        color: (graphFuture[currentGraphId]?.length ?? 0) > 0 ? '#333' : '#bbb',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '4px',
+      }}
+    >
+      ↪ {graphFuture[currentGraphId]?.length ?? 0}
+    </button>
+    {isGithubConnected && (
+      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px', color: '#555' }}>
+        🌿 <span style={{ fontWeight: 'bold' }}>{githubData.branch}</span>
+      </div>
+    )}
+  </div>
+),
               }}
             />
           </JdmConfigProvider>
