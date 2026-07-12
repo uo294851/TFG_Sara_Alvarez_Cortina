@@ -40,3 +40,7 @@ For implementation details, setup steps, and development workflows, use the modu
 ## Notes
 
 - Module-specific details are maintained in each module README to avoid duplicated documentation.
+## Docker
+- To launch the app with docker:
+1. `docker compose build`
+2. `docker compose up`

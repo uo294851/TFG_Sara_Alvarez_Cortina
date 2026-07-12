@@ -56,6 +56,7 @@ frontend-editor/
     App.jsx
     Service.js
     main.jsx
+    TestsPanel.jsx
   package.json
 ```
 
@@ -70,6 +71,9 @@ frontend-editor/
 - Custom left-side panels for:
   - GitHub export
   - GitHub import
+  - AI panel
+  - Tests panel
+  - Simulator panel
 - A modal to enter GitHub credentials and perform import/export actions.
 - `src/Service.js` defines all integration functions (export, import, file listing...).
 

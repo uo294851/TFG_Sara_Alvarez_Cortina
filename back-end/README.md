@@ -51,7 +51,7 @@ back-end/
 From the `back-end` folder:
 
 ```bash
-python main.py
+python api.py
 ```
 
 Expected output (depends on your rule logic):
